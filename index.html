@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>Liegestütz-Counter</title>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --panel: #171d28;
+      --text: #f3f6fb;
+      --muted: #9aa7bd;
+      --accent: #3b82f6;
+      --accent-2: #22c55e;
+      --border: #283244;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      justify-content: center;
+    }
+    .app {
+      width: 100%;
+      max-width: 680px;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .cam-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #080a0e;
+      border-radius: 12px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    canvas { pointer-events: none; }
+    .hint {
+      position: relative;
+      z-index: 2;
+      padding: 10px 14px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      text-align: center;
+    }
+    .num {
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+    .lbl {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button, label.btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #1f2736;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 14px;
+      min-height: 44px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.success {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+      color: #08130b;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    input[type="file"] { display: none; }
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .controls-grid label {
+      display: grid;
+      gap: 4px;
+    }
+    select, input[type="range"] {
+      width: 100%;
+    }
+    select {
+      background: #121720;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+    }
+    .msg {
+      min-height: 20px;
+      font-size: 13px;
+      color: #93c5fd;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="card">
+      <div class="cam-box" id="camBox">
+        <video id="vid" playsinline muted></video>
+        <canvas id="ov"></canvas>
+        <div class="hint" id="hint">Stell das Gerät seitlich auf den Boden, sodass dein ganzer Körper im Bild ist.</div>
+      </div>
+
+      <div class="row" style="margin-top: 12px;">
+        <button id="camBtn" class="primary" type="button">Kamera einschalten</button>
+        <button id="flipBtn" type="button" disabled>Kamera wechseln</button>
+        <button id="calBtn" type="button" disabled>Hintergrund neu kalibrieren</button>
+        <label class="btn" for="fileInp">Video analysieren</label>
+        <input id="fileInp" type="file" accept="video/*" />
+      </div>
+
+      <div class="controls-grid">
+        <label>
+          Zeitlimit
+          <select id="limitSel">
+            <option value="0" selected>Frei (ich stoppe selbst)</option>
+            <option value="30">30 Sekunden</option>
+            <option value="60">60 Sekunden</option>
+            <option value="120">120 Sekunden</option>
+          </select>
+        </label>
+        <label>
+          Empfindlichkeit (<span id="sensVal">55</span>)
+          <input id="sensRng" type="range" min="20" max="90" value="55" />
+        </label>
+        <label>
+          Ton bei Zählung
+          <select id="sndSel">
+            <option value="on" selected>An</option>
+            <option value="off">Aus</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section class="card stats">
+      <div>
+        <div class="num" id="reps">0</div>
+        <div class="lbl">Liegestütze</div>
+      </div>
+      <div>
+        <div class="num" id="time">0:00.0</div>
+        <div class="lbl" id="timeLbl">Zeit</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <button id="startBtn" class="success" type="button">Start</button>
+        <button id="minusBtn" type="button" aria-label="Einen abziehen">-1</button>
+        <button id="plusBtn" type="button" aria-label="Einen dazuzählen">+1</button>
+        <button id="resetBtn" type="button">Zurücksetzen</button>
+      </div>
+      <div class="msg" id="msg" aria-live="polite" style="margin-top: 10px;"></div>
+    </section>
+  </main>
+
+  <script>
+    const APP_VERSION = "1.0.2"; // Bei jedem GitHub-Update hochzählen
+
+    // Strengere Regeln für vollständige Liegestütze (runter -> tiefster Punkt -> hoch)
+    const MIN_ACTIVE_RATIO = 0.03; // Mindestanteil bewegter Bildfläche
+    const MIN_DROP_NORM = 0.11;    // Erforderliche Absenkung nach unten (normiert 0..1)
+    const MIN_RISE_NORM = 0.085;   // Erforderlicher Wiederanstieg nach oben
+    const MIN_REP_MS = 550;        // Mindestdauer einer kompletten Wiederholung
+
+    const W = 160, H = 120;
+    const vid = document.getElementById('vid');
+    const ov = document.getElementById('ov');
+    const ctx = ov.getContext('2d');
+    const work = document.createElement('canvas');
+    work.width = W;
+    work.height = H;
+    const ox = work.getContext('2d', { willReadFrequently: true });
+
+    const camBtn = document.getElementById('camBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const calBtn = document.getElementById('calBtn');
+    const fileInp = document.getElementById('fileInp');
+    const limitSel = document.getElementById('limitSel');
+    const sensRng = document.getElementById('sensRng');
+    const sensVal = document.getElementById('sensVal');
+    const sndSel = document.getElementById('sndSel');
+    const repsEl = document.getElementById('reps');
+    const timeEl = document.getElementById('time');
+    const timeLbl = document.getElementById('timeLbl');
+    const startBtn = document.getElementById('startBtn');
+    const minusBtn = document.getElementById('minusBtn');
+    const plusBtn = document.getElementById('plusBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const msgEl = document.getElementById('msg');
+    const hintEl = document.getElementById('hint');
+
+    let stream = null;
+    let facing = 'environment';
+    let bg = null;
+    let calibrating = false;
+    let state = 'idle'; // idle | running | finished
+    let reps = 0;
+    let phase = 'up'; // up | down
+    let topY = null;
+    let lowestY = 0;
+    let downStartedAt = 0;
+    let lastRepAt = 0;
+    let startPerf = 0;
+    let elapsedMs = 0;
+    let rafId = null;
+    let audioCtx = null;
+
+    function setMsg(text) {
+      msgEl.textContent = text;
+    }
+
+    function setReps(n) {
+      reps = Math.max(0, n);
+      repsEl.textContent = String(reps);
+    }
+
+    function resetRepDetector() {
+      phase = 'up';
+      topY = null;
+      lowestY = 0;
+      downStartedAt = 0;
+    }
+
+    function fmtTime(ms) {
+      const totalTenths = Math.floor(Math.max(0, ms) / 100);
+      const tenths = totalTenths % 10;
+      const totalSec = Math.floor(totalTenths / 10);
+      const min = Math.floor(totalSec / 60);
+      const sec = totalSec % 60;
+      return `${min}:${String(sec).padStart(2, '0')}.${tenths}`;
+    }
+
+    function beep(freq = 660, duration = 0.08) {
+      if (sndSel.value !== 'on') return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.value = 0.12;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (_) {}
+    }
+
+    function stopCam() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      vid.srcObject = null;
+      flipBtn.disabled = true;
+      calBtn.disabled = true;
+      hintEl.style.display = '';
+    }
+
+    async function startCam() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setMsg('Dieser Browser erlaubt keinen direkten Kamerazugriff. Nutze „Video analysieren“ oder „+1“ / „-1“.');
+        return;
+      }
+      stopCam();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing } },
+          audio: false
+        });
+        vid.srcObject = stream;
+        await vid.play();
+        hintEl.style.display = 'none';
+        flipBtn.disabled = false;
+        calBtn.disabled = false;
+        setMsg('Kamera aktiv. Bei Bedarf „Hintergrund neu kalibrieren“ tippen.');
+      } catch (err) {
+        setMsg('Kamerazugriff blockiert oder nicht verfügbar. Nutze „Video analysieren“ oder die +/- Buttons.');
+      }
+    }
+
+    function grabLuma() {
+      if (vid.readyState < 2) return null;
+      ox.drawImage(vid, 0, 0, W, H);
+      const d = ox.getImageData(0, 0, W, H).data;
+      const out = new Float32Array(W * H);
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        out[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      }
+      return out;
+    }
+
+    async function calibrate() {
+      const f = grabLuma();
+      if (!f) {
+        setMsg('Noch kein Kamerabild vorhanden.');
+        return;
+      }
+      calibrating = true;
+      resetRepDetector();
+      setMsg('Kalibriere Hintergrund – kurz stillhalten...');
+      const acc = new Float32Array(W * H);
+      let count = 0;
+      for (let i = 0; i < 8; i++) {
+        const snap = grabLuma();
+        if (snap) {
+          for (let k = 0; k < snap.length; k++) acc[k] += snap[k];
+          count++;
+        }
+        await new Promise(r => setTimeout(r, 80));
+      }
+      if (count > 0) {
+        bg = acc.map(v => v / count);
+        setMsg('Hintergrund kalibriert.');
+      } else {
+        setMsg('Kalibrierung fehlgeschlagen.');
+      }
+      calibrating = false;
+    }
+
+    function computeMotionScore(frame) {
+      const sens = Number(sensRng.value);
+      const thresh = Math.max(10, 48 - sens * 0.35);
+      let active = 0;
+      let ySum = 0;
+      for (let y = 0; y < H; y++) {
+        const rowOff = y * W;
+        for (let x = 0; x < W; x++) {
+          const idx = rowOff + x;
+          const diff = bg ? Math.abs(frame[idx] - bg[idx]) : 0;
+          if (diff > thresh) {
+            active++;
+            ySum += y;
+          }
+        }
+      }
+      const ratio = active / (W * H);
+      const centerY = active > 0 ? ySum / active : H / 2;
+      return { ratio, centerY };
+    }
+
+    function drawOverlay(score) {
+      if (ov.width !== vid.clientWidth || ov.height !== vid.clientHeight) {
+        ov.width = Math.max(1, vid.clientWidth);
+        ov.height = Math.max(1, vid.clientHeight);
+      }
+      ctx.clearRect(0, 0, ov.width, ov.height);
+      if (!score || score.ratio < MIN_ACTIVE_RATIO) return;
+      const yPx = (score.centerY / H) * ov.height;
+      ctx.strokeStyle = phase === 'down' ? 'rgba(34, 197, 94, 0.85)' : 'rgba(59, 130, 246, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, yPx);
+      ctx.lineTo(ov.width, yPx);
+      ctx.stroke();
+    }
+
+    function stepRepState(yNorm, ratio, timestampMs) {
+      if (ratio < MIN_ACTIVE_RATIO) return;
+
+      if (phase === 'up') {
+        if (topY === null) topY = yNorm;
+        if (yNorm < topY) {
+          topY = yNorm;
+        } else {
+          // Oben-Referenz langsam nachführen, damit leichte Haltungsänderungen passen
+          topY = topY * 0.94 + yNorm * 0.06;
+        }
+
+        if (yNorm - topY >= MIN_DROP_NORM) {
+          phase = 'down';
+          lowestY = yNorm;
+          downStartedAt = timestampMs;
+        }
+      } else if (phase === 'down') {
+        if (yNorm > lowestY) {
+          lowestY = yNorm;
+        }
+        const risenEnough = (lowestY - yNorm) >= MIN_RISE_NORM;
+        const enoughTime = (timestampMs - downStartedAt) >= MIN_REP_MS;
+        const cooldownOk = (timestampMs - lastRepAt) >= MIN_REP_MS;
+
+        if (risenEnough && enoughTime && cooldownOk) {
+          phase = 'up';
+          topY = yNorm;
+          lowestY = 0;
+          lastRepAt = timestampMs;
+          setReps(reps + 1);
+          beep(740, 0.07);
+        } else if ((timestampMs - downStartedAt) > 4500 && !risenEnough) {
+          // Abgebrochener oder unvollständiger Versuch ohne saubere Rückkehr nach oben
+          resetRepDetector();
+          topY = yNorm;
+        }
+      }
+    }
+
+    function processFrame(now) {
+      if (state !== 'running') return;
+
+      const limitSec = Number(limitSel.value);
+      const limitMs = limitSec * 1000;
+      elapsedMs = now - startPerf;
+
+      if (limitMs > 0) {
+        const rem = Math.max(0, limitMs - elapsedMs);
+        timeEl.textContent = fmtTime(rem);
+        timeLbl.textContent = 'Restzeit';
+        if (rem <= 0) {
+          state = 'finished';
+          startBtn.textContent = 'Start';
+          beep(440, 0.18);
+          setMsg(`Zeit abgelaufen! Ergebnis: ${reps} Liegestütze.`);
+          return;
+        }
+      } else {
+        timeEl.textContent = fmtTime(elapsedMs);
+        timeLbl.textContent = 'Zeit';
+      }
+
+      if (!calibrating) {
+        const frame = grabLuma();
+        if (frame) {
+          if (!bg) bg = frame;
+          const s = computeMotionScore(frame);
+          drawOverlay(s);
+          stepRepState(s.centerY / H, s.ratio, now);
+        }
+      }
+
+      rafId = requestAnimationFrame(processFrame);
+    }
+
+    camBtn.addEventListener('click', startCam);
+    flipBtn.addEventListener('click', async () => {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      bg = null;
+      resetRepDetector();
+      await startCam();
+    });
+    calBtn.addEventListener('click', calibrate);
+
+    sensRng.addEventListener('input', () => {
+      sensVal.textContent = sensRng.value;
+    });
+
+    startBtn.addEventListener('click', async () => {
+      if (state === 'running') {
+        state = 'finished';
+        startBtn.textContent = 'Start';
+        if (rafId) cancelAnimationFrame(rafId);
+        setMsg(`Gestoppt bei ${reps} Liegestützen.`);
+        return;
+      }
+      if (!stream && vid.readyState < 2) {
+        await startCam();
+      }
+      if (!bg && vid.readyState >= 2) {
+        const first = grabLuma();
+        if (first) bg = first;
+      }
+      resetRepDetector();
+      state = 'running';
+      startBtn.textContent = 'Stopp';
+      startPerf = performance.now() - elapsedMs;
+      setMsg('Zählung läuft – erst runter, dann hoch für eine Zählung.');
+      rafId = requestAnimationFrame(processFrame);
+    });
+
+    minusBtn.addEventListener('click', () => setReps(reps - 1));
+    plusBtn.addEventListener('click', () => {
+      setReps(reps + 1);
+      beep(660, 0.06);
+    });
+
+    resetBtn.addEventListener('click', () => {
+      state = 'idle';
+      elapsedMs = 0;
+      bg = null;
+      resetRepDetector();
+      startBtn.textContent = 'Start';
+      if (rafId) cancelAnimationFrame(rafId);
+      setReps(0);
+      timeEl.textContent = '0:00.0';
+      timeLbl.textContent = 'Zeit';
+      ctx.clearRect(0, 0, ov.width, ov.height);
+      setMsg('Zurückgesetzt.');
+    });
+
+    fileInp.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      stopCam();
+      state = 'idle';
+      elapsedMs = 0;
+      bg = null;
+      resetRepDetector();
+      setReps(0);
+      const url = URL.createObjectURL(file);
+      vid.srcObject = null;
+      vid.src = url;
+      hintEl.style.display = 'none';
+      setMsg('Analysiere hochgeladenes Video...');
+
+      await new Promise((res, rej) => {
+        vid.onloadedmetadata = res;
+        vid.onerror = () => rej(new Error('Video konnte nicht geladen werden.'));
+      }).catch(() => {
+        setMsg('Dieses Videoformat konnte im Browser nicht geöffnet werden.');
+        return;
+      });
+
+      if (!vid.duration || !isFinite(vid.duration)) {
+        setMsg('Videodauer konnte nicht ermittelt werden.');
+        return;
+      }
+
+      const stepSec = 0.1;
+      let localReps = 0;
+      let localPhase = 'up';
+      let localTopY = null;
+      let localLowestY = 0;
+      let localDownAtMs = 0;
+      let localLastRepMs = -Infinity;
+
+      for (let t = 0; t <= vid.duration; t += stepSec) {
+        vid.currentTime = t;
+        await new Promise(r => { vid.onseeked = r; });
+        const frame = grabLuma();
+        if (!frame) continue;
+        if (!bg) bg = frame;
+        const s = computeMotionScore(frame);
+        if (s.ratio < MIN_ACTIVE_RATIO) continue;
+
+        const yNorm = s.centerY / H;
+        const tMs = t * 1000;
+
+        if (localPhase === 'up') {
+          if (localTopY === null || yNorm < localTopY) {
+            localTopY = yNorm;
+          } else {
+            localTopY = localTopY * 0.94 + yNorm * 0.06;
+          }
+          if (yNorm - localTopY >= MIN_DROP_NORM) {
+            localPhase = 'down';
+            localLowestY = yNorm;
+            localDownAtMs = tMs;
+          }
+        } else if (localPhase === 'down') {
+          if (yNorm > localLowestY) localLowestY = yNorm;
+          const risenEnough = (localLowestY - yNorm) >= MIN_RISE_NORM;
+          const enoughTime = (tMs - localDownAtMs) >= MIN_REP_MS;
+          const cooldownOk = (tMs - localLastRepMs) >= MIN_REP_MS;
+
+          if (risenEnough && enoughTime && cooldownOk) {
+            localPhase = 'up';
+            localTopY = yNorm;
+            localLowestY = 0;
+            localLastRepMs = tMs;
+            localReps++;
+          } else if ((tMs - localDownAtMs) > 4500 && !risenEnough) {
+            localPhase = 'up';
+            localTopY = yNorm;
+            localLowestY = 0;
+          }
+        }
+      }
+
+      setReps(localReps);
+      timeEl.textContent = fmtTime(vid.duration * 1000);
+      timeLbl.textContent = 'Videolänge';
+      setMsg(`Videoanalyse fertig: ${localReps} erkannte Liegestütze.`);
+      URL.revokeObjectURL(url);
+      fileInp.value = '';
+    });
+
+    async function checkForSiteUpdate() {
+      try {
+        const res = await fetch(`${window.location.pathname}?t=${Date.now()}`, {
+          cache: 'no-store'
+        });
+        if (!res.ok) return;
+        const html = await res.text();
+        const match = html.match(/const APP_VERSION = "([^"]+)"/);
+        if (match && match[1] && match[1] !== APP_VERSION) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('v', match[1]);
+          window.location.replace(url.toString());
+        }
+      } catch (_) {}
+    }
+
+    checkForSiteUpdate();
+    setInterval(checkForSiteUpdate, 30000);
+  </script>
+</body>
+</html>
